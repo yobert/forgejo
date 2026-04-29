@@ -131,6 +131,9 @@ export default {
     'eventsource.sharedworker': [
       fileURLToPath(new URL('web_src/js/features/eventsource.sharedworker.js', import.meta.url)),
     ],
+    gitcanvas: [
+      fileURLToPath(new URL('web_src/js/gitcanvas/main.tsx', import.meta.url)),
+    ],
     ...(!isProduction && {
       demo: [
         fileURLToPath(new URL('web_src/js/standalone/demo.js', import.meta.url)),
@@ -185,6 +188,20 @@ export default {
             options: {
               loader: 'ts',
               target: 'es2020',
+            },
+          },
+        ],
+      },
+      {
+        test: /\.tsx$/i,
+        exclude: /node_modules/,
+        use: [
+          {
+            loader: 'esbuild-loader',
+            options: {
+              loader: 'tsx',
+              target: 'es2020',
+              jsx: 'automatic',
             },
           },
         ],
@@ -260,6 +277,10 @@ export default {
   },
   resolve: {
     symlinks: false,
+    // Allow extensionless imports of .ts/.tsx (gitcanvas uses these); the
+    // existing JS/Vue code in Forgejo always imports with an explicit
+    // extension so this defaults-fallback doesn't change resolution for it.
+    extensions: ['.tsx', '.ts', '.js'],
   },
   watchOptions: {
     ignored: [

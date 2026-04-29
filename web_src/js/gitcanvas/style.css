@@ -1,0 +1,144 @@
+/* All gitcanvas styles are scoped to .gitcanvas so that hosting it inside
+ * Forgejo's chrome (or any other page) doesn't leak background/font/colour
+ * onto the surrounding document. The standalone CLI's HTML wrapper sets
+ * `body { margin: 0 }` separately. */
+.gitcanvas {
+  --bg: #1e1e2e;
+  --text: #cdd6f4;
+  --text-dim: #6c7086;
+  --mono: ui-monospace, "Cascadia Code", "Fira Code", Consolas, monospace;
+
+  color-scheme: dark;
+  font: 13px/1 var(--mono);
+  color: var(--text);
+  background: var(--bg);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.loading {
+  padding: 24px;
+  color: var(--text-dim);
+}
+
+.graph-scroll {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.graph-inner {
+  position: relative;
+}
+
+.graph-canvas {
+  pointer-events: none;
+}
+
+.graph-text {
+  white-space: nowrap;
+}
+
+.commit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 16px;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.commit-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.commit-hash {
+  color: #89b4fa;
+  flex-shrink: 0;
+}
+
+.commit-hash-collapsible {
+  cursor: pointer;
+}
+
+.commit-hash-collapsible:hover {
+  text-decoration: underline;
+}
+
+.commit-author {
+  color: #a6e3a1;
+  flex-shrink: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.commit-subject {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ref-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #45475a;
+  color: #f5c2e7;
+  flex-shrink: 0;
+}
+
+.ref-tag {
+  display: inline-block;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 5px 0 3px;
+  margin-left: 7px;
+  border-radius: 0 2px 2px 0;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e0af4b;
+  color: #1e1e2e;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.ref-tag::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-right: 7px solid #e0af4b;
+}
+
+.ref-tag::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 3px;
+  background: var(--bg);
+  border-radius: 50%;
+}
+
+.collapsed-toggle {
+  color: var(--text-dim);
+  cursor: pointer;
+  font-style: italic;
+  font-size: 12px;
+}
+
+.collapsed-toggle:hover {
+  color: var(--text);
+}

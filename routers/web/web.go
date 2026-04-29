@@ -53,6 +53,7 @@ import (
 	auth_method "forgejo.org/services/auth/method"
 	"forgejo.org/services/context"
 	"forgejo.org/services/forms"
+	"forgejo.org/services/gitcanvas"
 	"forgejo.org/services/lfs"
 
 	_ "forgejo.org/modules/session" // to registers all internal adapters
@@ -1711,6 +1712,11 @@ func registerRoutes(m *web.Route) {
 
 		m.Group("", func() {
 			m.Get("/graph", repo.Graph)
+			m.Group("/canvas", func() {
+				m.Get("", gitcanvas.Page)
+				m.Get("/commits.json", gitcanvas.Commits)
+				m.Get("/repo.json", gitcanvas.RepoInfo)
+			})
 			m.Get("/commit/{sha:([a-f0-9]{4,64})$}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.Diff)
 			m.Get("/commit/{sha:([a-f0-9]{4,64})$}/load-branches-and-tags", repo.LoadBranchesAndTags)
 			m.Group("/commit/{sha:([a-f0-9]{4,64})$}/notes", func() {

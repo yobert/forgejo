@@ -1,0 +1,11 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		<link rel="stylesheet" href="{{AssetUrlPrefix}}/css/gitcanvas.css?v={{AssetVersion}}">
+		<div id="gitcanvas-app" style="height: calc(100vh - 200px); min-height: 500px;"></div>
+		<script>window.GITCANVAS_BASE = {{.RepoLink}} + "/canvas/";</script>
+		<script type="module" src="{{AssetUrlPrefix}}/js/gitcanvas.js?v={{AssetVersion}}"></script>
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -999,6 +999,14 @@ $(WEBPACK_DEST): $(WEBPACK_SOURCES) $(WEBPACK_CONFIGS) package-lock.json
 	@BROWSERSLIST_IGNORE_OLD_DATA=true npx webpack
 	@touch $(WEBPACK_DEST)
 
+.PHONY: gitcanvas-standalone
+gitcanvas-standalone: webpack
+	@cp public/assets/js/gitcanvas.js contrib/gitcanvas/dist/gitcanvas.js
+	@cp public/assets/css/gitcanvas.css contrib/gitcanvas/dist/gitcanvas.css
+	@echo "Building gitcanvas standalone binary..."
+	@go build -o gitcanvas ./contrib/gitcanvas/
+	@echo "Built ./gitcanvas"
+
 .PHONY: svg
 svg: node-check | node_modules
 	rm -rf $(SVG_DEST_DIR)
