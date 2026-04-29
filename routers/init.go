@@ -39,6 +39,7 @@ import (
 	"forgejo.org/services/cron"
 	federation_service "forgejo.org/services/federation"
 	feed_service "forgejo.org/services/feed"
+	"forgejo.org/services/gitprovenance"
 	indexer_service "forgejo.org/services/indexer"
 	"forgejo.org/services/mailer"
 	mailer_incoming "forgejo.org/services/mailer/incoming"
@@ -149,6 +150,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(webhook.Init)
 	mustInit(pull_service.Init)
 	mustInit(automerge.Init)
+	mustInit(gitprovenance.Init)
 	mustInit(task.Init)
 	mustInit(migrations_service.Init)
 	eventsource.GetManager().Init()

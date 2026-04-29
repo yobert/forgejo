@@ -63,6 +63,7 @@ cpu.out
 /integrations.test
 /forgejo
 /gitcanvas
+/git-provenance
 
 /bin
 /dist
