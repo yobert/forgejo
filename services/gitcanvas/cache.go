@@ -37,7 +37,7 @@ var (
 //
 // Concurrent misses on the same repo each recompute and race to insert;
 // both produce the same answer so the wasted work is bounded.
-func commitsJSON(ctx context.Context, repoID int64, gitRepo *git.Repository, defaultBranch string) ([]byte, error) {
+func commitsJSON(ctx context.Context, repoID int64, gitRepo *git.Repository) ([]byte, error) {
 	snap, err := readRefs(gitRepo)
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func commitsJSON(ctx context.Context, repoID int64, gitRepo *git.Repository, def
 	}
 	cacheMu.Unlock()
 
-	commits, err := fetchCommits(ctx, gitRepo, defaultBranch, snap)
+	commits, err := fetchCommits(ctx, gitRepo, snap)
 	if err != nil {
 		return nil, err
 	}

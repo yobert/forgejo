@@ -79,7 +79,12 @@ func readRefs(gitRepo *git.Repository) (refsSnapshot, error) {
 
 // fetchCommits is the expensive leg: run git log, parse the stream, mark
 // the main line. Reuses the labels from readRefs so we don't re-list refs.
-func fetchCommits(ctx context.Context, gitRepo *git.Repository, defaultBranch string, snap refsSnapshot) ([]extract.Commit, error) {
+//
+// Main-line marking comes from refs/notes/git-provenance notes when
+// present (see extract.MarkMainLine). Repos without those notes get no
+// highlighting — we deliberately don't fall back to first-parent because
+// non-PR merges make first-parent unreliable.
+func fetchCommits(ctx context.Context, gitRepo *git.Repository, snap refsSnapshot) ([]extract.Commit, error) {
 	var stdout bytes.Buffer
 	logCmd := git.NewCommand(ctx, "log", "--exclude=refs/notes/*", "--all", "--date-order").
 		AddArguments(extract.LogFormat)
@@ -93,10 +98,7 @@ func fetchCommits(ctx context.Context, gitRepo *git.Repository, defaultBranch st
 	if err != nil {
 		return nil, err
 	}
-	if defaultBranch != "" {
-		if tip, err := gitRepo.GetBranchCommitID(defaultBranch); err == nil {
-			extract.MarkMainLineFirstParent(commits, tip)
-		}
-	}
+	provenance := extract.ExtractProvenanceFromPath(gitRepo.Path)
+	extract.MarkMainLine(commits, provenance)
 	return commits, nil
 }

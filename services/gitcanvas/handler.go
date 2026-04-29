@@ -27,9 +27,7 @@ func Page(ctx *context.Context) {
 // the in-memory LRU. Cache misses re-run `git log`; ref-tip moves
 // invalidate naturally.
 func Commits(ctx *context.Context) {
-	payload, err := commitsJSON(
-		ctx, ctx.Repo.Repository.ID, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch,
-	)
+	payload, err := commitsJSON(ctx, ctx.Repo.Repository.ID, ctx.Repo.GitRepo)
 	if err != nil {
 		log.Error("gitcanvas.commitsJSON: %v", err)
 		ctx.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})

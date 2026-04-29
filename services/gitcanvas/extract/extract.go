@@ -39,12 +39,17 @@ const LogSep = "\x1e"
 // resynchronize if anything weird shows up in stdout.
 const LogFormat = "--format=" + LogSep + "%H" + LogSep + "%P" + LogSep + "%ct" + LogSep + "%aN" + LogSep + "%aE" + LogSep + "%s"
 
+// ProvenanceRef is the notes ref produced by the external git-provenance
+// tool. Each note's body is consulted by MarkMainLine to decide whether
+// the commit (and its main-line ancestors) were on the upstream's main
+// branch at the time the note was written.
+const ProvenanceRef = "refs/notes/git-provenance"
+
 // FromPath shells out to `git -C path …` and returns the full commit graph
-// in --date-order. Suitable for the standalone CLI; Forgejo callers should
+// in --date-order, with main-line highlighting from refs/notes/git-provenance
+// when present. Suitable for the standalone CLI; Forgejo callers should
 // prefer the cached, *git.Repository-based path in services/gitcanvas.
-//
-// Pass an empty defaultBranch to skip first-parent main-line marking.
-func FromPath(path, defaultBranch string) ([]Commit, error) {
+func FromPath(path string) ([]Commit, error) {
 	refOut, err := exec.Command("git", "-C", path, "for-each-ref",
 		"--format=%(objectname) %(*objectname) %(refname)",
 		"refs/heads", "refs/remotes", "refs/tags").Output()
@@ -68,12 +73,8 @@ func FromPath(path, defaultBranch string) ([]Commit, error) {
 		return nil, err
 	}
 
-	if defaultBranch != "" {
-		tipOut, err := exec.Command("git", "-C", path, "rev-parse", defaultBranch).Output()
-		if err == nil {
-			MarkMainLineFirstParent(commits, strings.TrimSpace(string(tipOut)))
-		}
-	}
+	provenance := ExtractProvenanceFromPath(path)
+	MarkMainLine(commits, provenance)
 	return commits, nil
 }
 
@@ -166,32 +167,178 @@ func ParseLog(r io.Reader, refMap map[string][]string) ([]Commit, error) {
 	return commits, scanner.Err()
 }
 
-// MarkMainLineFirstParent walks the first-parent chain from `tip` and sets
-// OnMainLine=true on every commit reachable that way. This is the
-// Forgejo-friendly substitute for the notes-based provenance marking the
-// standalone tool uses upstream — equivalent in practice for any history
-// that hasn't been force-pushed away.
-func MarkMainLineFirstParent(commits []Commit, tip string) {
-	if tip == "" {
+// ExtractProvenanceFromPath reads the refs/notes/git-provenance notes ref
+// via shell-out to `git -C path …` and returns commit-SHA → trimmed note
+// body. Empty map (not an error) when the ref doesn't exist, since most
+// repos don't have provenance notes.
+func ExtractProvenanceFromPath(path string) map[string]string {
+	listOut, err := exec.Command("git", "-C", path, "notes",
+		"--ref="+ProvenanceRef, "list").Output()
+	if err != nil {
+		return map[string]string{}
+	}
+	pairs := parseNotesList(bytes.NewReader(listOut))
+	if len(pairs) == 0 {
+		return map[string]string{}
+	}
+
+	cmd := exec.Command("git", "-C", path, "cat-file", "--batch")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return map[string]string{}
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return map[string]string{}
+	}
+	if err := cmd.Start(); err != nil {
+		return map[string]string{}
+	}
+	go func() {
+		defer stdin.Close()
+		for _, p := range pairs {
+			fmt.Fprintln(stdin, p.Blob)
+		}
+	}()
+	result := ParseNotesBatch(bufio.NewReader(stdout), pairs)
+	_ = cmd.Wait()
+	return result
+}
+
+// NotesPair is one entry from `git notes list` output: the blob SHA
+// holding the note body and the commit SHA the note is attached to.
+type NotesPair struct{ Blob, Commit string }
+
+// parseNotesList reads `git notes --ref=… list` output (lines of
+// "<blob-sha> <commit-sha>").
+func parseNotesList(r io.Reader) []NotesPair {
+	var out []NotesPair
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		f := strings.Fields(scanner.Text())
+		if len(f) != 2 {
+			continue
+		}
+		out = append(out, NotesPair{Blob: f[0], Commit: f[1]})
+	}
+	return out
+}
+
+// ParseNotesBatch reads the stdout of `git cat-file --batch` driven by the
+// blob SHAs from `pairs` (in the same order) and returns commit-SHA →
+// trimmed note body. The cat-file batch protocol writes
+// "<sha> <type> <size>\n<content>\n" per record.
+func ParseNotesBatch(r *bufio.Reader, pairs []NotesPair) map[string]string {
+	result := make(map[string]string, len(pairs))
+	for _, p := range pairs {
+		header, err := r.ReadString('\n')
+		if err != nil {
+			break
+		}
+		f := strings.Fields(header)
+		if len(f) < 3 {
+			continue
+		}
+		size, _ := strconv.Atoi(f[2])
+		buf := make([]byte, size)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			break
+		}
+		_, _ = r.ReadByte() // trailing newline after blob content
+		result[p.Commit] = strings.TrimSpace(string(buf))
+	}
+	return result
+}
+
+// MarkMainLine sets OnMainLine on commits known to have been on the
+// upstream's main branch, based exclusively on refs/notes/git-provenance
+// notes. We don't guess: branches without notes are left unmarked, even
+// if they look like main. Empty `provenance` means no marking at all.
+//
+// Note bodies (per git-provenance design):
+//   - "<branch>"       — non-merge commit on main; its single parent is also on main.
+//   - "<branch>:<sha>" — merge commit on main; <sha> is the parent that was on main.
+//
+// git-provenance places notes at the tip of the upstream main, at
+// branch-off points, at main-line successors of branch-off points, and at
+// merge commits on main. Linear runs between two noted commits have
+// intermediate notes garbage-collected — those commits are still on main,
+// so we fill them in here by walking back through single-parent ancestors
+// from each noted commit. We stop at any merge without a note: we don't
+// know which of its parents was on main, so we'd rather leave a gap than
+// guess.
+func MarkMainLine(commits []Commit, provenance map[string]string) {
+	if len(provenance) == 0 {
 		return
 	}
 	byHash := make(map[string]int, len(commits))
 	for i := range commits {
 		byHash[commits[i].Hash] = i
 	}
-	cur := tip
-	for cur != "" {
-		i, ok := byHash[cur]
+
+	// notedMainParent returns the parent named in a "<branch>:<sha>" note
+	// body, validated against the commit's actual parent list. Returns ""
+	// if the body has no ":<sha>" suffix or the named SHA isn't a parent.
+	notedMainParent := func(body string, parents []string) string {
+		colon := strings.IndexByte(body, ':')
+		if colon < 0 {
+			return ""
+		}
+		mp := strings.TrimSpace(body[colon+1:])
+		for _, p := range parents {
+			if p == mp {
+				return mp
+			}
+		}
+		return ""
+	}
+
+	for sha := range provenance {
+		if i, ok := byHash[sha]; ok {
+			commits[i].OnMainLine = true
+		}
+	}
+
+	for sha, body := range provenance {
+		i, ok := byHash[sha]
 		if !ok {
-			return
+			continue
 		}
-		if commits[i].OnMainLine {
-			return
+		parents := commits[i].Parents
+		var next string
+		switch {
+		case len(parents) == 0:
+			continue
+		case len(parents) == 1:
+			next = parents[0]
+		default:
+			next = notedMainParent(body, parents)
+			if next == "" {
+				continue
+			}
 		}
-		commits[i].OnMainLine = true
-		if len(commits[i].Parents) == 0 {
-			return
+		for next != "" {
+			ni, ok := byHash[next]
+			if !ok {
+				break
+			}
+			if commits[ni].OnMainLine {
+				break
+			}
+			commits[ni].OnMainLine = true
+			np := commits[ni].Parents
+			switch {
+			case len(np) == 0:
+				next = ""
+			case len(np) == 1:
+				next = np[0]
+			default:
+				if b, has := provenance[next]; has {
+					next = notedMainParent(b, np)
+				} else {
+					next = ""
+				}
+			}
 		}
-		cur = commits[i].Parents[0]
 	}
 }

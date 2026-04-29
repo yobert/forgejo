@@ -21,9 +21,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"forgejo.org/services/gitcanvas/extract"
 )
@@ -57,26 +55,6 @@ func findFreePort(start int) int {
 	}
 }
 
-// resolveDefaultBranch tries `git symbolic-ref refs/remotes/origin/HEAD`
-// first (gives the upstream's default), falls back to "main" then
-// "master" by checking which branch exists. Empty string ⇒ skip
-// main-line marking.
-func resolveDefaultBranch(repoPath string) string {
-	out, err := exec.Command("git", "-C", repoPath, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
-	if err == nil {
-		// Output is "origin/<branch>"; strip the remote name.
-		if name := strings.TrimSpace(string(out)); strings.HasPrefix(name, "origin/") {
-			return strings.TrimPrefix(name, "origin/")
-		}
-	}
-	for _, b := range []string{"main", "master"} {
-		if err := exec.Command("git", "-C", repoPath, "rev-parse", "--verify", "--quiet", b).Run(); err == nil {
-			return b
-		}
-	}
-	return ""
-}
-
 func main() {
 	flag.Parse()
 	repo := "."
@@ -90,7 +68,7 @@ func main() {
 	}
 	repoName := filepath.Base(absRepo)
 
-	commits, err := extract.FromPath(absRepo, resolveDefaultBranch(absRepo))
+	commits, err := extract.FromPath(absRepo)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error extracting commits: %v\n", err)
 		os.Exit(1)
