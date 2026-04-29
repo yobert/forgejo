@@ -15,13 +15,31 @@ const NotesRef = "refs/notes/git-provenance"
 
 // client bundles the context + repo path so the many small `git` calls
 // the algorithm makes don't have to thread both through every helper.
+// identityName/identityEmail are passed via `-c user.name=… -c user.email=…`
+// so `git notes add` (which creates a commit on the notes ref) doesn't fail
+// when the daemon's HOME has no committer identity configured.
 type client struct {
-	ctx  context.Context
-	path string
+	ctx           context.Context
+	path          string
+	identityName  string
+	identityEmail string
+}
+
+// gitArgs prepends the `-C path -c user.name=… -c user.email=…` block. The
+// identity overrides only matter for `git notes add`, but injecting them
+// uniformly is cheaper than branching per-command and read-only commands
+// ignore them.
+func (g *client) gitArgs(args []string) []string {
+	prefix := []string{
+		"-C", g.path,
+		"-c", "user.name=" + g.identityName,
+		"-c", "user.email=" + g.identityEmail,
+	}
+	return append(prefix, args...)
 }
 
 func (g *client) output(args ...string) (string, error) {
-	cmd := exec.CommandContext(g.ctx, "git", append([]string{"-C", g.path}, args...)...)
+	cmd := exec.CommandContext(g.ctx, "git", g.gitArgs(args)...)
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -98,7 +116,7 @@ func (g *client) commitSubject(hash string) (string, error) {
 // isAncestor reports whether ancestor is a (not-necessarily-strict)
 // ancestor of descendant.
 func (g *client) isAncestor(ancestor, descendant string) (bool, error) {
-	cmd := exec.CommandContext(g.ctx, "git", "-C", g.path, "merge-base", "--is-ancestor", ancestor, descendant)
+	cmd := exec.CommandContext(g.ctx, "git", g.gitArgs([]string{"merge-base", "--is-ancestor", ancestor, descendant})...)
 	err := cmd.Run()
 	if err == nil {
 		return true, nil
