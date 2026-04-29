@@ -2,7 +2,8 @@
 
 // Command gitcanvas runs the gitcanvas commit-graph viewer as a standalone
 // HTTP server. It's the same React app shipped inside Forgejo, but with no
-// Forgejo dependency — point it at any local git repo and visit the URL.
+// Forgejo runtime dependency — point it at any local git repo and visit
+// the URL.
 //
 // Build prerequisite: the webpack-built bundle must live in
 // contrib/gitcanvas/dist/ before `go build`. The Makefile target
@@ -14,14 +15,17 @@ package main
 import (
 	"embed"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
-	"forgejo.org/services/gitcanvas"
+	"forgejo.org/services/gitcanvas/extract"
 )
 
 //go:embed all:dist
@@ -53,10 +57,31 @@ func findFreePort(start int) int {
 	}
 }
 
+// resolveDefaultBranch tries `git symbolic-ref refs/remotes/origin/HEAD`
+// first (gives the upstream's default), falls back to "main" then
+// "master" by checking which branch exists. Empty string ⇒ skip
+// main-line marking.
+func resolveDefaultBranch(repoPath string) string {
+	out, err := exec.Command("git", "-C", repoPath, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
+	if err == nil {
+		// Output is "origin/<branch>"; strip the remote name.
+		if name := strings.TrimSpace(string(out)); strings.HasPrefix(name, "origin/") {
+			return strings.TrimPrefix(name, "origin/")
+		}
+	}
+	for _, b := range []string{"main", "master"} {
+		if err := exec.Command("git", "-C", repoPath, "rev-parse", "--verify", "--quiet", b).Run(); err == nil {
+			return b
+		}
+	}
+	return ""
+}
+
 func main() {
+	flag.Parse()
 	repo := "."
-	if len(os.Args) > 1 {
-		repo = os.Args[1]
+	if flag.NArg() > 0 {
+		repo = flag.Arg(0)
 	}
 	absRepo, err := filepath.Abs(repo)
 	if err != nil {
@@ -65,13 +90,13 @@ func main() {
 	}
 	repoName := filepath.Base(absRepo)
 
-	commits, err := gitcanvas.ExtractCommits(absRepo)
+	commits, err := extract.FromPath(absRepo, resolveDefaultBranch(absRepo))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error extracting commits: %v\n", err)
 		os.Exit(1)
 	}
 	if commits == nil {
-		commits = []gitcanvas.Commit{}
+		commits = []extract.Commit{}
 	}
 
 	commitsJSON, err := json.Marshal(commits)

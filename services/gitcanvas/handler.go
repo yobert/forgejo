@@ -23,18 +23,21 @@ func Page(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplCanvas)
 }
 
-// Commits returns the JSON commit graph for the current repo.
+// Commits returns the JSON commit graph for the current repo, served from
+// the in-memory LRU. Cache misses re-run `git log`; ref-tip moves
+// invalidate naturally.
 func Commits(ctx *context.Context) {
-	commits, err := ExtractCommits(ctx.Repo.Repository.RepoPath())
+	payload, err := commitsJSON(
+		ctx, ctx.Repo.Repository.ID, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch,
+	)
 	if err != nil {
-		log.Error("gitcanvas.ExtractCommits: %v", err)
+		log.Error("gitcanvas.commitsJSON: %v", err)
 		ctx.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	if commits == nil {
-		commits = []Commit{}
-	}
-	ctx.JSON(http.StatusOK, commits)
+	ctx.Resp.Header().Set("Content-Type", "application/json")
+	ctx.Resp.WriteHeader(http.StatusOK)
+	_, _ = ctx.Resp.Write(payload)
 }
 
 // RepoInfo returns minimal repo metadata the gitcanvas frontend needs (the
