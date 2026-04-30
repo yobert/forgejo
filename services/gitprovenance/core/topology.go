@@ -143,14 +143,22 @@ func (s *state) topologyRuleAMainParent(mergeHash string) (string, bool) {
 }
 
 // findSolePathForward applies the "sole path forwards" rule. For any
-// commit X that is an ancestor of origin/main (i.e., in s.graph), if X
-// has multiple children but exactly one of them is also an ancestor of
-// origin/main, that child was on main. Returns newly-identified commits
-// not already in s.known.
+// commit X known to be on main, if X has multiple children but exactly
+// one of them is also an ancestor of origin/main, that child was on
+// main too. Returns newly-identified commits not already in s.known.
+//
+// X must be on main, not merely an ancestor of origin/main: if X is on
+// a side branch that eventually merges to main, X's unique main-bound
+// child is on the same side branch — also reaches origin/main, but not
+// on the first-parent chain. Iterating over arbitrary ancestors would
+// mark side-branch commits as on main.
 func (s *state) findSolePathForward() []string {
 	var result []string
 	seen := map[string]bool{}
 	for hash := range s.graph {
+		if !s.known[hash] {
+			continue
+		}
 		kids := s.children[hash]
 		if len(kids) < 2 {
 			continue
