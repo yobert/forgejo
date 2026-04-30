@@ -47,6 +47,14 @@ func annotate(g *client, branch, tip string, cfg Config, logf func(format string
 
 	s.walkFromKnown(tip, true)
 
+	for _, c := range s.findArticulationPoints() {
+		if s.known[c] {
+			continue
+		}
+		s.walkFromKnown(c, true)
+		s.walkForward(c)
+	}
+
 	for {
 		progress := false
 		for _, c := range s.findSolePathForward() {

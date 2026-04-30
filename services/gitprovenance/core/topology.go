@@ -2,6 +2,120 @@
 
 package core
 
+import "math/bits"
+
+// findArticulationPoints returns commits in graph that lie on every path
+// from any source (commit with no parents in graph) to the tip — i.e.,
+// dominators of the tip in the reachable-from-origin/main subgraph. Such
+// commits must have been on origin/main historically: under no-force-push,
+// the first-parent chain of origin/main is one such source-to-tip path, so
+// any dominator of the tip lies on it.
+//
+// Computed via post-dominator bitsets in reverse topological order:
+// pdom(X) = {X} ∪ ⋂_{c child in graph} pdom(c). The articulation set is
+// the intersection of pdom(source) over every source. Memory O(N^2 / 8)
+// bytes; suitable for repos up to a few hundred thousand commits.
+func (s *state) findArticulationPoints() []string {
+	n := len(s.graph)
+	if n < 2 {
+		return nil
+	}
+
+	idx := make(map[string]int, n)
+	hashes := make([]string, 0, n)
+	for h := range s.graph {
+		idx[h] = len(hashes)
+		hashes = append(hashes, h)
+	}
+
+	inDeg := make([]int, n)
+	for h, c := range s.graph {
+		for _, p := range c.parents {
+			if _, ok := s.graph[p]; ok {
+				inDeg[idx[h]]++
+			}
+		}
+	}
+	queue := make([]int, 0, n)
+	for i, d := range inDeg {
+		if d == 0 {
+			queue = append(queue, i)
+		}
+	}
+	sources := append([]int(nil), queue...)
+	topo := make([]int, 0, n)
+	for len(queue) > 0 {
+		x := queue[0]
+		queue = queue[1:]
+		topo = append(topo, x)
+		for _, c := range s.children[hashes[x]] {
+			ci, ok := idx[c]
+			if !ok {
+				continue
+			}
+			inDeg[ci]--
+			if inDeg[ci] == 0 {
+				queue = append(queue, ci)
+			}
+		}
+	}
+	if len(topo) != n || len(sources) == 0 {
+		return nil
+	}
+
+	words := (n + 63) / 64
+	pdom := make([][]uint64, n)
+	for i := len(topo) - 1; i >= 0; i-- {
+		x := topo[i]
+		var bs []uint64
+		first := true
+		for _, c := range s.children[hashes[x]] {
+			ci, ok := idx[c]
+			if !ok {
+				continue
+			}
+			if first {
+				bs = make([]uint64, words)
+				copy(bs, pdom[ci])
+				first = false
+			} else {
+				for j := range bs {
+					bs[j] &= pdom[ci][j]
+				}
+			}
+		}
+		if first {
+			bs = make([]uint64, words)
+		}
+		bs[x/64] |= 1 << uint(x%64)
+		pdom[x] = bs
+	}
+
+	arti := make([]uint64, words)
+	copy(arti, pdom[sources[0]])
+	for _, src := range sources[1:] {
+		for j := range arti {
+			arti[j] &= pdom[src][j]
+		}
+	}
+
+	count := 0
+	for _, w := range arti {
+		count += bits.OnesCount64(w)
+	}
+	result := make([]string, 0, count)
+	for i := 0; i < n; i++ {
+		if arti[i/64]&(1<<uint(i%64)) == 0 {
+			continue
+		}
+		if s.known[hashes[i]] {
+			continue
+		}
+		result = append(result, hashes[i])
+	}
+	return result
+}
+
 // topologyRuleAMainParent applies the "merge-with-ancestor" rule:
 // if one parent of a 2-parent merge is an ancestor of the other, the
 // ancestor was the main parent.
