@@ -51,7 +51,10 @@ func annotate(g *client, branch, tip string, cfg Config, logf func(format string
 		if s.known[c] {
 			continue
 		}
-		s.walkFromKnown(c, true)
+		// mandatory=false: articulation points aren't necessarily branch-offs
+		// or main-line successors of one. Let walkFrom decide based on the
+		// commit's neighborhood. Merges in walkFromKnown are marked regardless.
+		s.walkFromKnown(c, false)
 		s.walkForward(c)
 	}
 
