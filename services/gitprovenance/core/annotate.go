@@ -20,6 +20,7 @@ type state struct {
 	knownMerges   []string
 }
 
+
 func annotate(g *client, branch, tip string, cfg Config, logf func(format string, a ...any)) error {
 	graph, err := g.loadGraph(tip)
 	if err != nil {
