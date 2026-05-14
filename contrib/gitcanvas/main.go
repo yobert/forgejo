@@ -16,11 +16,13 @@ import (
 	"embed"
 	"encoding/json"
 	"flag"
+	"syscall"
 	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"forgejo.org/services/gitcanvas/extract"
@@ -114,7 +116,19 @@ func main() {
 	mux.Handle("/dist/", http.StripPrefix("/dist/", http.FileServer(http.FS(dist))))
 
 	port := findFreePort(2000)
-	fmt.Printf("gitcanvas: http://localhost:%d\n", port)
+	weburl := fmt.Sprintf("http://localhost:%d", port)
+	fmt.Println("gitcanvas:", weburl)
+	go func() {
+		cmd := exec.Command("xdg-open", weburl)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Setpgid: true,
+		}
+		if err := cmd.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
 	if err := http.ListenAndServe(fmt.Sprintf(":%d", port), mux); err != nil {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		os.Exit(1)
